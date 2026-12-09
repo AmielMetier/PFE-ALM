@@ -1,0 +1,32 @@
+Code;Pilier;Mois;Statut;Taux_OIS_Pct
+EUSWEA;1M;1;Liquide;0.0978
+EUSWEB;2M;2;Liquide;0.109
+EUSWEC;3M;3;Liquide;0.1045
+EUSWED;4M;4;Liquide;0.102
+EUSWEE;5M;5;Liquide;0.1025
+EUSWEF;6M;6;Liquide;0.077
+EUSWEG;7M;7;Liquide;0.1005
+EUSWEH;8M;8;Liquide;0.1045
+EUSWEI;9M;9;Liquide;0.1013
+EUSWEJ;10M;10;Liquide;0.1023
+EUSWEK;11M;11;Liquide;0.104
+EUSWE1;1Y;12;Liquide;0.1065
+EUSWE2;2Y;24;Liquide;0.154
+EUSWE3;3Y;36;Liquide;0.2795
+EUSWE4;4Y;48;Liquide;0.495
+EUSWE5;5Y;60;Liquide;0.723
+EUSWE6;6Y;72;Liquide;0.949
+EUSWE7;7Y;84;Liquide;1.159
+EUSWE8;8Y;96;Liquide;1.35
+EUSWE9;9Y;108;Liquide;1.522
+EUSWE10;10Y;120;Liquide;1.677
+EUSWE11;11Y;132;Liquide;1.81
+EUSWE12;12Y;144;Liquide;1.928
+EUSWE13;13Y;156;Peu liquide (interpole);2.027
+EUSWE14;14Y;168;Peu liquide (interpole);2.112
+EUSWE15;15Y;180;Liquide;2.185
+EUSWE16;16Y;192;Peu liquide (interpole);2.244
+EUSWE17;17Y;204;Peu liquide (interpole);2.29
+EUSWE18;18Y;216;Peu liquide (interpole);2.329
+EUSWE19;19Y;228;Peu liquide (interpole);2.359
+EUSWE20;20Y;240;Liquide;2.383
