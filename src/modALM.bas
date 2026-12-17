@@ -61,20 +61,20 @@ Public Sub ImporterDonneesCSV()
         If UBound(vals) >= 6 Then
             wsParam.Range("C7").Value = vals(0)
             For i = 1 To 6
-                ws.Cells(22 + i, 2).Value = Val(Replace(vals(i), ",", "."))
+                ws.Cells(23 + i, 2).Value = Val(Replace(vals(i), ",", "."))
             Next i
             MsgBox "Paramètres Svensson mis à jour (arrêté " & vals(0) & ").", vbInformation
         End If
-    ElseIf InStr(1, entete, "SR_3M", vbTextCompare) > 0 Then
+    ElseIf InStr(1, entete, "FWD_3M", vbTextCompare) > 0 Then
         debutHist = nbLignes - 60
         If debutHist < 1 Then debutHist = 1
-        ws.Range("F4:V64").ClearContents
+        ws.Range("F4:W64").ClearContents
         rDst = 4
         For i = debutHist To nbLignes
             If Trim(lignes(i)) <> "" And rDst <= 64 Then
                 vals = Split(lignes(i), ";")
                 ws.Cells(rDst, 6).Value = vals(0)
-                For j = 1 To 16
+                For j = 1 To 17
                     If j <= UBound(vals) Then
                         ws.Cells(rDst, 6 + j).Value = Val(Replace(vals(j), ",", ".")) / 100#
                     End If
@@ -84,26 +84,9 @@ Public Sub ImporterDonneesCSV()
         Next i
         vals = Split(lignes(nbLignes), ";")
         wsParam.Range("C7").Value = vals(0)
-        For j = 1 To 16
-            If j <= UBound(vals) Then
-                ws.Cells(3 + j, 3).Value = Val(Replace(vals(j), ",", ".")) / 100#
-            End If
-        Next j
-        MsgBox "Historique 5 ans et dernière courbe mis à jour (" & vals(0) & ").", vbInformation
+        MsgBox "Historique forwards 5 ans mis à jour (" & vals(0) & ").", vbInformation
     Else
-        rDst = 4
-        For i = 1 To nbLignes
-            If Trim(lignes(i)) <> "" And rDst <= 19 Then
-                vals = Split(lignes(i), ";")
-                If UBound(vals) >= 2 Then
-                    ws.Cells(rDst, 1).Value = vals(0)
-                    ws.Cells(rDst, 2).Value = CLng(vals(1))
-                    ws.Cells(rDst, 3).Value = Val(Replace(vals(2), ",", ".")) / 100#
-                    rDst = rDst + 1
-                End If
-            End If
-        Next i
-        MsgBox "Courbe importée (" & (rDst - 4) & " maturités).", vbInformation
+        MsgBox "Format CSV non reconnu (attendu : bce_svensson_params_mensuel.csv ou bce_forwards_3m_mensuel_5ans.csv).", vbExclamation
     End If
 
     Application.Calculate
@@ -114,7 +97,7 @@ Public Sub GenererMatriceDelta(Optional colScenario As Long = 5)
     Dim wsParam As Worksheet
     Dim wsFwd As Worksheet
     Dim wsDelta As Worksheet
-    Dim shiftVal As Double, pasK As Double, kMax As Double
+    Dim shiftVal As Double, kMin As Double, pasK As Double, kMax As Double
     Dim nbK As Long, i As Long, m As Long
     Dim fwdArr As Variant, volArr As Variant
     Dim matOut() As Variant, kOut() As Variant
@@ -125,9 +108,10 @@ Public Sub GenererMatriceDelta(Optional colScenario As Long = 5)
     Set wsDelta = ThisWorkbook.Worksheets("3_Matrice_Delta")
 
     shiftVal = wsParam.Range("C9").Value
-    pasK = wsParam.Range("C10").Value
-    kMax = wsParam.Range("C11").Value
-    nbK = CLng(Round(kMax / pasK, 0)) + 1
+    kMin = wsParam.Range("C10").Value
+    pasK = wsParam.Range("C11").Value
+    kMax = wsParam.Range("C12").Value
+    nbK = CLng(Round((kMax - kMin) / pasK, 0)) + 1
 
     fwdArr = wsFwd.Range(wsFwd.Cells(4, colScenario), wsFwd.Cells(171, colScenario)).Value
     volArr = wsFwd.Range("L4:L171").Value
@@ -136,7 +120,7 @@ Public Sub GenererMatriceDelta(Optional colScenario As Long = 5)
     ReDim matOut(1 To nbK, 1 To 168)
 
     For i = 1 To nbK
-        K = (i - 1) * pasK
+        K = kMin + (i - 1) * pasK
         kOut(i, 1) = K
         For m = 1 To 168
             matOut(i, m) = DeltaCap(CDbl(fwdArr(m, 1)), K, CDbl(volArr(m, 1)), m, shiftVal)
@@ -144,7 +128,7 @@ Public Sub GenererMatriceDelta(Optional colScenario As Long = 5)
     Next i
 
     Application.ScreenUpdating = False
-    wsDelta.Range("A11:FM45").ClearContents
+    wsDelta.Range("A11:FM35").ClearContents
     wsDelta.Range("A1").Value = "Matrice Delta Caplet - Scénario : " & wsFwd.Cells(3, colScenario).Value
     wsDelta.Range("A11").Resize(nbK, 1).Value = kOut
     wsDelta.Range("A11").Resize(nbK, 1).NumberFormat = "0.00%"
