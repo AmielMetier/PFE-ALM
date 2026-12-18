@@ -1,0 +1,1010 @@
+\documentclass[11pt,a4paper]{article}
+
+% Compilation : pdflatex
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\graphicspath{{figures/}}
+\captionsetup{font=small, labelfont=bf, labelsep=period}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\N}{\mathcal{N}}
+
+\title{\textbf{Couverture du risque optionnel de taux}\\[4pt]
+\large Partie 1 : cadre théorique}
+\author{Amiel Metier, Nicolas Muratore, Tahitoa Senis\\
+\small MAM 5 IMAFA, Polytech Nice Sophia, encadrant : Zakaria Kardou (KZ Consulting)}
+\date{Version de travail du 17 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Cette partie rassemble les notions dont on a besoin pour comprendre l'outil, en partant de zéro. On
+commence par les options sur actions (définition, prix, delta), puis on passe aux taux d'intérêt
+(conventions, courbe des taux, taux forward) et aux options de taux (caps, floors, Black-76,
+volatilité). La dernière partie traite du risque optionnel en gestion actif-passif : gap en
+équivalent delta, forme en cloche, agrégation par plages de strike et schéma de l'outil. Quand une
+formule est utilisée dans la maquette Excel/VBA (\texttt{src/Maquette\_v1.xlsm}), on indique où. Les
+figures sont calculées sur la courbe AAA de la BCE au 31/12/2025 et sur le portefeuille fictif de la
+maquette, avec le script \texttt{figures/generer\_figures.py}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------------------
+\part{Les options sur actions}
+% ---------------------------------------------------------------------------
+
+\section{Définition d'une option}
+
+\subsection{Un exemple de la vie courante}
+
+Avant d'acheter une maison, on peut signer une promesse de vente. On verse une petite somme
+aujourd'hui et, en échange, le vendeur s'engage à nous céder la maison à un prix fixé d'avance si on
+le décide dans les trois mois. Si les prix montent entre-temps, on achète au prix convenu. S'ils
+baissent, on renonce et on ne perd que la somme versée.
+
+Une option financière repose sur le même mécanisme. C'est un contrat qui donne à son acheteur le
+droit, sans obligation, d'acheter ou de vendre un actif à un prix fixé d'avance, à une date fixée
+d'avance (ou jusqu'à cette date). Le vendeur, lui, doit s'exécuter si l'acheteur le demande. Ce
+droit se paie : l'acheteur verse au vendeur une somme appelée la \emph{prime}.
+
+\subsection{Vocabulaire}
+
+On prend une option sur une action qui vaut aujourd'hui 100\,€.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm}X}
+\toprule
+\textbf{Terme} & \textbf{Signification} \\
+\midrule
+Sous-jacent & L'actif sur lequel porte l'option (ici l'action). Son prix est noté $S$. \\
+Call & Droit d'acheter le sous-jacent. \\
+Put & Droit de vendre le sous-jacent. \\
+Strike (prix d'exercice) & Le prix fixé d'avance, noté $K$ (par exemple $K = 100$\,€). \\
+Maturité (échéance) & La date limite, notée $T$, en années (par exemple $T = 1$ an). \\
+Prime & Le prix de l'option, payé tout de suite par l'acheteur au vendeur. \\
+Exercer & Utiliser son droit. \\
+Européenne, américaine & Exercice possible seulement à l'échéance, ou à tout moment avant. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent Toutes les options de ce mémoire sont européennes : seule compte la situation à
+l'échéance.
+
+\subsection{Le payoff}
+
+À l'échéance, l'acheteur d'un call de strike $K = 100$\,€ regarde le cours de l'action $S_T$. Si
+$S_T = 130$\,€, il exerce : il paie 100\,€ une action qui en vaut 130 et gagne 30\,€. Si
+$S_T = 80$\,€, il n'exerce pas, puisque personne n'achète 100\,€ ce qui en vaut 80, et il reçoit 0.
+Ce montant reçu à l'échéance s'appelle le \emph{payoff} :
+\[
+  \text{Payoff du call} = \max(S_T - K,\ 0),
+  \qquad
+  \text{Payoff du put} = \max(K - S_T,\ 0).
+\]
+Pour l'acheteur, le payoff n'est jamais négatif, car au pire il n'exerce pas. Son gain net est le
+payoff diminué de la prime. Le vendeur est dans la situation inverse : il encaisse la prime tout de
+suite, mais il peut perdre beaucoup si l'option est exercée.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig_action_gains.png}
+  \caption{Gain ou perte à l'échéance des quatre positions de base, prime comprise (action à 100\,€,
+  strike 100\,€, échéance 1 an, primes calculées avec Black-Scholes plus bas). La zone verte est un
+  gain, la zone rouge une perte.}
+  \label{fig:gains}
+\end{figure}
+
+La figure~\ref{fig:gains} montre l'asymétrie entre les deux camps. L'acheteur risque au plus la
+prime et peut gagner beaucoup ; le vendeur gagne au plus la prime et peut perdre beaucoup, un peu
+comme un assureur. Le payoff est plat d'un côté du strike et en pente de l'autre. C'est ce coude qui
+rend les options plus difficiles à couvrir qu'une position classique.
+
+\subsection{Usages}
+
+Un investisseur qui détient l'action peut acheter un put de strike 90\,€ pour se protéger : si le
+cours s'effondre, il pourra toujours la revendre 90\,€. D'autres achètent des options pour parier
+sur une hausse ou une baisse en limitant leur mise à la prime. L'usage qui nous concerne est le
+plafonnement d'un coût : un emprunteur à taux variable qui achète un cap s'assure que son taux ne
+dépassera pas un certain niveau (partie~\ref{part:optaux}).
+
+\section{Valorisation d'une option}
+
+\subsection{Position par rapport au strike}
+
+On compare le cours actuel $S$ au strike $K$. Un call est dit \emph{dans la monnaie} si $S > K$
+(l'exercer aujourd'hui rapporterait quelque chose), \emph{à la monnaie} si $S \approx K$, et
+\emph{en dehors de la monnaie} si $S < K$. Pour un put, c'est l'inverse.
+
+\subsection{Valeur intrinsèque et valeur temps}
+
+Avant l'échéance, le prix d'une option se décompose en deux morceaux :
+\[
+  \text{Prix} = \underbrace{\max(S - K, 0)}_{\text{valeur intrinsèque}} + \underbrace{\text{valeur temps}}_{\ge 0}.
+\]
+La valeur intrinsèque correspond à ce qu'on gagnerait en exerçant tout de suite. La valeur temps
+paie la possibilité que la situation s'améliore d'ici l'échéance. Un call en dehors de la monnaie
+n'a pas de valeur intrinsèque et vaut pourtant quelque chose, parce que l'action a encore le temps
+de passer au-dessus du strike. Cette valeur temps diminue à l'approche de l'échéance
+(figure~\ref{fig:valeurdelta}, à gauche).
+
+\subsection{Rôle de la volatilité}
+
+La volatilité, notée $\sigma$, mesure l'ampleur des variations du cours. Elle s'exprime en
+pourcentage annuel : avec 20\,\%, le cours varie grossièrement de 20\,\% sur un an (un écart-type).
+
+Une option vaut d'autant plus cher que le sous-jacent est volatil. La raison tient à l'asymétrie du
+payoff : si l'action monte fortement, l'acheteur du call gagne beaucoup, et si elle chute, il ne
+perd que sa prime. Plus d'agitation augmente donc les chances de gros gains sans alourdir les
+pertes. Dans notre exemple, le call vaut 5,02\,€ avec $\sigma = 10\,\%$, 8,92\,€ avec
+$\sigma = 20\,\%$ et 16,70\,€ avec $\sigma = 40\,\%$.
+
+\subsection{L'arbre à une étape}
+
+On simplifie à l'extrême : dans un an, l'action vaudra soit 120\,€, soit 80\,€, et le taux
+d'intérêt est nul. Combien vaut un call de strike 100\,€ ?
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth, node distance=0.6cm and 2.4cm]
+  \node[draw, rounded corners=2pt, fill=gray!10] (s0) {$S_0 = 100$\,€};
+  \node[draw, rounded corners=2pt, fill=green!8, above right=0.3cm and 2.4cm of s0] (su) {$S_T = 120$\,€ \quad call : $20$\,€};
+  \node[draw, rounded corners=2pt, fill=red!6, below right=0.3cm and 2.4cm of s0] (sd) {$S_T = 80$\,€ \quad call : $0$\,€};
+  \draw[->, thick] (s0) -- (su);
+  \draw[->, thick] (s0) -- (sd);
+\end{tikzpicture}
+\end{center}
+
+On cherche un portefeuille composé de $\Delta$ actions et d'un emprunt $E$ qui rapporte exactement
+la même chose que le call dans les deux cas :
+\[
+  \begin{cases}
+    120\,\Delta - E = 20 \\
+    \phantom{1}80\,\Delta - E = 0
+  \end{cases}
+  \qquad\Longrightarrow\qquad
+  \Delta = \frac{20 - 0}{120 - 80} = 0{,}5, \qquad E = 40\,\text{€}.
+\]
+Ce portefeuille coûte aujourd'hui $0{,}5 \times 100 - 40 = 10$\,€. Comme il rapporte toujours autant
+que le call, le call vaut 10\,€. Avec un autre prix, il suffirait d'acheter le moins cher et de
+vendre le plus cher pour gagner de l'argent sans risque, ce que l'hypothèse d'\emph{absence
+d'opportunité d'arbitrage} exclut.
+
+On remarque que la probabilité de hausse n'est jamais intervenue. Le prix vient de la possibilité de
+répliquer l'option avec le sous-jacent. Le nombre d'actions utilisé, $\Delta = 0{,}5$, s'appelle le
+\emph{delta} ; c'est aussi la quantité d'actions que le vendeur du call doit détenir pour être
+couvert. On retrouvera cette notion jusqu'à la fin du mémoire.
+
+\subsection{La formule de Black-Scholes}
+
+En découpant l'année en un très grand nombre de petites étapes, l'arbre devient une évolution
+continue du cours, avec une volatilité $\sigma$ constante. On obtient la formule de Black-Scholes
+(1973) pour un call européen :
+\[
+  C = S\,\N(d_1) - K e^{-rT}\,\N(d_2),
+  \qquad
+  d_1 = \frac{\ln(S/K) + \left(r + \tfrac12\sigma^2\right)T}{\sigma\sqrt{T}},
+  \qquad
+  d_2 = d_1 - \sigma\sqrt{T},
+\]
+où $r$ est le taux sans risque et $\N$ la fonction de répartition de la loi normale centrée réduite
+($\N(x)$ est la probabilité qu'une variable normale soit inférieure à $x$). Le put vaut
+$P = K e^{-rT}\N(-d_2) - S\,\N(-d_1)$.
+
+\paragraph{Exemple.} Action à 100\,€, strike 100\,€, $r = 2\,\%$, $\sigma = 20\,\%$, $T = 1$ an. On a
+$d_1 = \bigl(\ln(1) + (0{,}02 + 0{,}02) \times 1\bigr)/0{,}20 = 0{,}20$ et $d_2 = 0$, donc
+$\N(d_1) = 0{,}579$ et $\N(d_2) = 0{,}5$. Il vient
+\[
+  C = 100 \times 0{,}579 - 100\,e^{-0{,}02} \times 0{,}5 = 8{,}92\,\text{€},
+  \qquad P = 6{,}94\,\text{€}.
+\]
+
+\paragraph{Parité call-put.} Acheter un call et vendre un put de même strike revient à acheter
+l'action à terme au prix $K$, car $\max(S_T - K, 0) - \max(K - S_T, 0) = S_T - K$. D'où
+\[
+  C - P = S - K e^{-rT}.
+\]
+On vérifie sur l'exemple : $8{,}92 - 6{,}94 = 1{,}98 = 100 - 100\,e^{-0{,}02}$.
+
+\section{Les grecques}\label{sec:grecques}
+
+\subsection{Le delta}
+
+Le delta est la variation du prix de l'option quand le sous-jacent monte de 1\,€ :
+\[
+  \Delta = \frac{\partial C}{\partial S} = \N(d_1) \quad \text{pour un call},
+  \qquad
+  \Delta_{\text{put}} = \N(d_1) - 1 .
+\]
+Dans l'exemple, $\Delta = 0{,}579$ : si l'action passe de 100 à 101\,€, le call passe de 8,92 à
+9,51\,€. Le delta d'un call reste entre 0 et 1. Il est proche de 0 très en dehors de la monnaie, où
+l'option ne réagit presque pas, proche de 1 très dans la monnaie, où elle se comporte comme l'action,
+et voisin de 0,5 à la monnaie.
+
+Graphiquement, c'est la pente de la courbe de prix (figure~\ref{fig:valeurdelta}). En pratique, il
+indique la quantité de sous-jacent équivalente à l'option. Une banque qui a vendu 1\,000 calls de
+l'exemple est exposée comme si elle avait vendu $1\,000 \times 0{,}579 = 579$ actions ; elle se
+couvre en achetant ces 579 actions. On parle de couverture en delta.
+
+\subsection{Le gamma}
+
+Le delta varie lui-même avec le cours : il vaut 0,18 si l'action tombe à 80\,€ et 0,87 si elle
+monte à 120\,€. Le gamma mesure cette variation :
+\[
+  \Gamma = \frac{\partial \Delta}{\partial S} = \frac{\varphi(d_1)}{S\,\sigma\sqrt{T}},
+  \qquad \varphi(x) = \frac{e^{-x^2/2}}{\sqrt{2\pi}}.
+\]
+Il est maximal à la monnaie et grandit à l'approche de l'échéance. À 3 mois, le delta bascule très
+vite de 0 à 1 autour du strike (figure~\ref{fig:valeurdelta}, à droite), si bien qu'une couverture
+en delta doit être réajustée souvent. C'est le risque de gamma.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\textwidth]{fig_action_valeur_delta.png}
+  \caption{À gauche, prix d'un call de strike 100\,€ selon le cours de l'action ; l'écart avec la
+  valeur intrinsèque est la valeur temps. À droite, le delta, pente de la courbe de gauche. Plus
+  l'échéance est proche, plus le delta bascule brutalement autour du strike (gamma élevé).}
+  \label{fig:valeurdelta}
+\end{figure}
+
+\subsection{Les autres grecques}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{4.4cm}X}
+\toprule
+\textbf{Grecque} & \textbf{Sensibilité à} & \textbf{Pour un call acheté} \\
+\midrule
+Delta $\Delta$ & une hausse du sous-jacent & positif, entre 0 et 1 \\
+Gamma $\Gamma$ & une variation du delta & positif, maximal à la monnaie \\
+Vega $\mathcal V$ & une hausse de la volatilité & positif \\
+Thêta $\Theta$ & l'écoulement du temps & négatif, la valeur temps diminue \\
+Rhô $\rho$ & une hausse du taux sans risque & positif \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Passage aux options de taux}
+
+Ces résultats se transposent aux taux d'intérêt, à quelques différences près. Le sous-jacent devient
+un taux, par exemple l'Euribor 3 mois, qu'on ne peut ni acheter ni stocker. Le point de départ n'est
+plus le cours du jour mais le taux forward, c'est-à-dire le taux futur anticipé aujourd'hui par le
+marché ; Black-Scholes laisse la place à Black-76, où le forward $F$ remplace $S e^{rT}$. Enfin, les
+taux peuvent être négatifs, ce qui oblige à décaler la formule (modèle \emph{shifted}). Avant d'en
+arriver là, il faut voir comment on construit la courbe des taux et comment on y lit un forward.
+
+% ---------------------------------------------------------------------------
+\part{Les taux d'intérêt}
+% ---------------------------------------------------------------------------
+
+\section{Taux de référence et conventions de marché}
+
+\subsection{Index de taux}
+
+L'€STR (\emph{euro short-term rate}) est le taux au jour le jour publié par la BCE. Il a remplacé
+l'EONIA, arrêté le 3 janvier 2022. Les swaps OIS échangent un taux fixe contre l'€STR composé (contre
+l'EONIA composé dans nos données Bloomberg de 2009 à 2013).
+
+L'Euribor 1, 3, 6 ou 12 mois est un taux interbancaire à terme, fixé chaque jour ouvré TARGET et
+appliqué, par convention, deux jours ouvrés avant le début de la période d'intérêt. Il sert d'index
+aux crédits à taux variable et aux caps de marché. Il contient une prime de crédit et de liquidité
+absente de l'€STR, et l'écart entre les deux (\emph{spread} de base) varie dans le temps. Cet écart
+est à l'origine du risque de base.
+
+\subsection{Fractions d'année (\emph{day count})}
+
+Un taux s'applique sur une fraction d'année $\alpha(d_1, d_2)$ entre deux dates. Les conventions sont
+définies par l'ISDA (\emph{International Swaps and Derivatives Association}) dans les \emph{2006 ISDA
+Definitions} (section~4.16, \emph{Day Count Fraction}), remplacées pour les nouveaux contrats par les
+\emph{2021 ISDA Interest Rate Derivatives Definitions}~\cite{isda2021,isdakey}.
+
+\begin{center}
+\small
+\begin{tabular}{llll}
+\toprule
+\textbf{Convention} & \textbf{Calcul de $\alpha$} & \textbf{Usage en EUR} & \textbf{01/01 au 01/07/2026} \\
+\midrule
+Act/360 & jours réels / 360 & €STR, Euribor, OIS & $181/360 = 0{,}5028$ \\
+30/360 & mois de 30 j / 360 & jambe fixe des swaps Euribor & $180/360 = 0{,}5000$ \\
+Act/Act (ISDA) & jours réels / 365 ou 366 & obligations d'État & $181/365 = 0{,}4959$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent La convention 30/360 (dite \emph{Bond Basis}) se calcule avec les dates
+$(J_1, M_1, A_1)$ et $(J_2, M_2, A_2)$ :
+\[
+  \alpha_{30/360} = \frac{360\,(A_2 - A_1) + 30\,(M_2 - M_1) + (J_2 - J_1)}{360},
+\]
+en ramenant $J_1$ à 30 s'il vaut 31, puis $J_2$ à 30 s'il vaut 31 et que $J_1$ vaut 30 (2006 ISDA
+Definitions, section 4.16(f)).
+
+\subsection{Jours ouvrés et dates de paiement}
+
+Une date de paiement qui tombe un jour férié TARGET est décalée selon une \emph{business day
+convention}. En EUR, la plus courante est \emph{Modified Following} : on prend le jour ouvré
+suivant, sauf s'il tombe le mois suivant, auquel cas on prend le jour ouvré précédent (section~2.3.3
+des 2021 ISDA Definitions).
+
+Dans la maquette, on travaille au pas mensuel avec $\alpha = 1/12$ et un ténor de 0,25 an pour le
+forward 3 mois (\texttt{0\_Parametres!C13}). Le bootstrapping des OIS Bloomberg approxime l'Act/360
+par $\alpha = T \times 365/360$. Un outil de production devrait générer le vrai calendrier (fixings,
+paiements, jours fériés TARGET).
+
+\section{La courbe des taux}
+
+\subsection{Facteur d'actualisation et taux zéro-coupon}
+
+Le facteur d'actualisation $B(0, T)$ est la valeur aujourd'hui d'un euro reçu en $T$, soit le prix
+d'une obligation zéro-coupon de nominal 1. On le traduit en taux zéro-coupon $R(T)$ selon trois
+conventions de composition :
+\[
+  \underbrace{B(0,T) = \frac{1}{1 + R_s(T)\,\alpha}}_{\text{simple (monétaire)}}
+  \qquad
+  \underbrace{B(0,T) = \big(1 + R_a(T)\big)^{-T}}_{\text{actuariel}}
+  \qquad
+  \underbrace{B(0,T) = e^{-R_c(T)\,T}}_{\text{continu}}
+\]
+Les taux zéro-coupon publiés par la BCE sont continus. La maquette calcule donc
+$B(0,T) = \exp(-R(T)\,T)$, colonne D de l'onglet \texttt{2\_Courbe\_Forward}.
+
+\subsection{Le bootstrapping}
+
+Le marché ne cote pas de zéro-coupons mais des dépôts et des swaps. Le bootstrapping reconstruit les
+$B(0, T_n)$ maturité par maturité.
+
+\paragraph{Jusqu'à un an.} Un dépôt ou un OIS court n'a qu'un flux : $B(0,T) = 1/(1 + S\,\alpha)$.
+
+\paragraph{Au-delà.} Un swap payeur de taux fixe $S_n$ et de maturité $T_n$ vaut zéro à sa mise en
+place. Pour un nominal de 1, sa jambe variable vaut $1 - B(0, T_n)$ et sa jambe fixe
+$S_n \sum_{i=1}^{n} \alpha_i B(0, T_i)$. En égalisant les deux jambes :
+\[
+  S_n \sum_{i=1}^{n} \alpha_i\, B(0,T_i) = 1 - B(0,T_n)
+  \quad\Longrightarrow\quad
+  B(0,T_n) = \frac{1 - S_n \sum_{i=1}^{n-1} \alpha_i\, B(0,T_i)}{1 + S_n\, \alpha_n}.
+\]
+Les $B(0,T_i)$ pour $i < n$ étant déjà connus, on obtient $B(0,T_n)$ directement. C'est la méthode
+appliquée aux OIS Bloomberg du 14/11/2013 (\texttt{bootstrapping\_bloomberg.ipynb}), après retrait
+des piliers peu liquides (13 et 14 ans, 16 à 19 ans).
+
+Cette formule suppose une courbe unique, utilisée à la fois pour projeter et pour actualiser. C'est
+exact pour des OIS. Pour des swaps contre Euribor, le marché utilise deux courbes depuis 2008 : l'OIS
+pour actualiser et une courbe Euribor pour projeter les flux variables. L'écart entre les deux est le
+risque de base.
+
+\subsection{Le taux forward}
+
+Le taux forward $F(0; T_1, T_2)$ est le taux, fixé aujourd'hui, d'un prêt qui commencera en $T_1$ et
+finira en $T_2$. Placer 1 euro jusqu'en $T_2$, ou jusqu'en $T_1$ puis le replacer au forward, doit
+rapporter la même chose~\cite{wilhelmy}, d'où
+\[
+  F(0; T_1, T_2) = \frac{1}{T_2 - T_1}\left(\frac{B(0,T_1)}{B(0,T_2)} - 1\right).
+\]
+Quand $T_2$ tend vers $T_1$, on obtient le forward instantané $f(0,T) = -\partial \ln B(0,T) /
+\partial T$.
+
+Dans l'outil, $F(m)$ désigne le forward 3 mois qui démarre au mois $m$, pour $m = 1, \dots, 168$ :
+\[
+  F(m) = \frac{1}{0{,}25}\left(\frac{B\!\left(0, \tfrac{m}{12}\right)}{B\!\left(0, \tfrac{m+3}{12}\right)} - 1\right).
+\]
+C'est le niveau attendu de l'Euribor 3M à la date $m$, celui qu'on compare au strike des caps.
+
+\subsection{Interpolation de la courbe}
+
+La BCE publie 16 piliers, de 3 mois à 20 ans, alors que l'outil a besoin des 171 premiers mois. Le
+tableau ci-dessous résume les méthodes d'interpolation courantes.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm}X}
+\toprule
+\textbf{Méthode} & \textbf{Effet sur les forwards} \\
+\midrule
+Linéaire sur les taux ZC & Simple, mais forward discontinu aux piliers (dents de scie) \\
+Log-linéaire sur $B(0,T)$ & Forward constant par morceaux entre deux piliers \\
+Spline cubique naturelle & Forward lisse ; peut osciller si les piliers sont bruités \\
+Paramétrique (Nelson-Siegel, Svensson) & Forward lisse par construction, peu de paramètres \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+La BCE estime sa courbe avec le modèle de Svensson, qui donne le taux zéro-coupon continu à toute
+maturité $T$ à partir de six paramètres $(\beta_0, \beta_1, \beta_2, \beta_3, \tau_1, \tau_2)$ :
+\[
+  R(T) = \beta_0
+  + \beta_1 \frac{1 - e^{-T/\tau_1}}{T/\tau_1}
+  + \beta_2 \left(\frac{1 - e^{-T/\tau_1}}{T/\tau_1} - e^{-T/\tau_1}\right)
+  + \beta_3 \left(\frac{1 - e^{-T/\tau_2}}{T/\tau_2} - e^{-T/\tau_2}\right).
+\]
+$\beta_0$ représente le niveau de long terme, $\beta_1$ la pente, $\beta_2$ et $\beta_3$ deux bosses.
+La maquette utilise cette formule (paramètres dans \texttt{1\_Donnees\_BCE!B23:B28}). Pour une
+courbe connue seulement par ses piliers, comme les OIS Bloomberg, on passe par une spline cubique.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\textwidth]{fig_courbe_forward.png}
+  \caption{Courbe zéro-coupon AAA de la BCE au 31/12/2025 et forward 3 mois. L'interpolation linéaire
+  des taux zéro-coupon crée des dents de scie sur le forward ; avec Svensson, le forward est lisse et
+  passe de 2,0\,\% à 1 mois à 4,0\,\% à 14 ans.}
+  \label{fig:courbe}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\part{Les options de taux}\label{part:optaux}
+% ---------------------------------------------------------------------------
+
+\section{Caps et floors}
+
+\subsection{Le sous-jacent}
+
+Une option de taux porte sur un taux et non sur un actif : l'Euribor 3M qui sera fixé à une date
+future $T_i$ et appliqué à la période $[T_i, T_{i+1}]$. Son estimateur naturel aujourd'hui est le
+taux forward $F_i = F(0; T_i, T_{i+1})$. Le flux est fixé en $T_i$ et payé en $T_{i+1}$ (paiement
+\emph{in arrears}).
+
+\subsection{Caplet, floorlet, cap et floor}
+
+Pour un nominal $N$ et une fraction d'année $\alpha_i = T_{i+1} - T_i$ :
+\[
+  \text{Caplet : } N \alpha_i \max(E_{T_i} - K,\, 0)
+  \qquad\qquad
+  \text{Floorlet : } N \alpha_i \max(K - E_{T_i},\, 0)
+\]
+où $E_{T_i}$ est l'Euribor fixé en $T_i$. Un cap est une suite de caplets couvrant toutes les
+périodes d'un crédit, un floor une suite de floorlets. Le caplet joue le rôle d'un call sur taux, le
+floorlet celui d'un put.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.95\textwidth]{fig_payoffs.png}
+  \caption{Payoff à l'échéance et valeur avant l'échéance d'un caplet et d'un floorlet de strike 2,5\,\%.}
+  \label{fig:payoffs}
+\end{figure}
+
+\paragraph{Parité cap-floor.} Comme $\max(x - K, 0) - \max(K - x, 0) = x - K$, un cap acheté et un
+floor vendu de même strike forment un swap payeur de taux fixe $K$ :
+\[
+  \text{Cap}(K) - \text{Floor}(K) = \text{Swap payeur}(K).
+\]
+On retrouve la décomposition du crédit capé, $\min(E, K) = E - \max(E - K, 0)$ : une jambe variable
+moins un caplet.
+
+\subsection{Le modèle de Black-76 sous la mesure forward-neutre}
+
+Le cadre est celui de la mesure forward-neutre $\Q^{T_{i+1}}$, associée au numéraire
+zéro-coupon $B(t, T_{i+1})$. Le forward $F_i(t)$ y est une martingale, et Black (1976)
+suppose qu'il suit un mouvement brownien géométrique :
+\[
+  dF_i(t) = \sigma\, F_i(t)\, dW_t^{T_{i+1}}.
+\]
+Le prix d'un caplet est alors
+\[
+  \text{Caplet}(0) = N \alpha_i\, B(0, T_{i+1})\, \Big[F_i\, \N(d_1) - K\, \N(d_2)\Big],
+  \qquad
+  d_{1,2} = \frac{\ln(F_i / K) \pm \tfrac12 \sigma^2 T_i}{\sigma \sqrt{T_i}},
+\]
+et celui du floorlet
+\[
+  \text{Floorlet}(0) = N \alpha_i\, B(0,T_{i+1})\, \Big[K\, \N(-d_2) - F_i\, \N(-d_1)\Big].
+\]
+
+\subsection{Le modèle décalé (\emph{shifted})}
+
+$\ln(F/K)$ n'est pas défini si $F \le 0$ ou $K \le 0$. Or l'Euribor a été négatif de 2015 à 2022, et
+les floors des dépôts ont un strike de 0\,\%. On décale donc taux et strike d'une même constante
+$s > 0$, sans changer le payoff puisque $(E + s) - (K + s) = E - K$ :
+\[
+  d_1(K, m) = \frac{\ln\!\left(\dfrac{F^{(**)}(m) + s}{K + s}\right) + \dfrac{\sigma(m)^2}{2}\cdot\dfrac{m}{12}}
+                   {\sigma(m)\sqrt{m/12}},
+\]
+où $F^{(**)}(m)$ est le forward du scénario considéré (central ou stressé) et $\sigma(m)$ la
+volatilité lissée. La maquette retient $s = +1{,}5\,\%$ (\texttt{0\_Parametres!C9}). Le taux le plus
+bas observé sur la courbe BCE depuis 2020 est de $-0{,}95\,\%$, et il faut pouvoir appliquer en plus un
+choc de $-50$\,pb. Plus généralement, il faut
+\[
+  s > -\big(\min_t R_t - |\text{choc}|\big).
+\]
+L'expression de besoins et la fiche de lecture n°4 écrivent le décalage $F - \text{Shifted}$ avec
+$\text{Shifted} < 0$, ce qui revient au même avec $s = -\text{Shifted}$. Nous gardons la notation
+$F + s$ de la maquette et du module VBA.
+
+\section{La volatilité}\label{sec:vol}
+
+\subsection{Volatilité historique}
+
+Dans le modèle décalé, on estime la volatilité sur les rendements logarithmiques des taux décalés :
+\[
+  r_t = \ln\frac{R_t + s}{R_{t-1} + s},
+  \qquad
+  \hat\sigma = \sqrt{n} \times \sqrt{\frac{1}{N-1}\sum_{t=1}^{N} (r_t - \bar r)^2},
+\]
+avec $n = 252$ pour des données quotidiennes (jours ouvrés) et $n = 12$ pour des données mensuelles.
+La variance d'une marche aléatoire croît proportionnellement au temps, la volatilité comme sa racine.
+
+Le shift utilisé pour estimer $\sigma$ doit être celui du pricing, car la volatilité log-normale d'un
+taux décalé dépend du décalage. Avec $s = 3\,\%$, la maquette v0 donnait environ 19\,\% ; avec
+$s = 1{,}5\,\%$, la v1 donne de 30 à 40\,\% selon la maturité. La volatilité normale, exprimée en
+points de base, ne dépend pas du shift :
+\[
+  \sigma_N \approx \sigma_{LN} \times (F + s).
+\]
+
+\paragraph{Valeurs manquantes.} L'étude faite sur l'Euribor 3M quotidien (notebook du dossier
+\texttt{data}) conduit à supprimer les jours sans cotation et à annualiser par $\sqrt{252}$.
+Interpoler les week-ends fait baisser la volatilité de 4 à 5\,\%, et reporter la dernière valeur sans
+changer le facteur d'annualisation la fait baisser de 16\,\%.
+
+\paragraph{Lissage.} On calcule une volatilité par pilier (3 mois à 20 ans), puis on l'interpole
+linéairement sur les 168 mois pour obtenir $\sigma(m)$ (\texttt{2\_Courbe\_Forward}, colonne L).
+
+\subsection{Choix de la volatilité historique}
+
+La volatilité implicite est celle qui, une fois entrée dans Black-76, redonne le prix de marché
+d'une option. Elle dépend du strike et de la maturité (nappe de volatilité, voir le dossier
+\texttt{nappe\_vol\_cac40/}) et réagit fortement aux tensions de marché. Le sujet du
+PFE~\cite{sujet} retient la volatilité historique, plus adaptée à une gestion en couru : l'équivalent
+delta bouge moins d'un mois sur l'autre et la couverture demande moins de réajustements coûteux.
+
+\section{Delta et gamma des options de taux}
+
+\subsection{Le delta}
+
+On reprend les grecques de la section~\ref{sec:grecques} avec le taux forward à la place du cours de
+l'action. Pour une option de taux, on rapporte la sensibilité de l'option à celle d'un swap de même
+nominal, de même échéancier et de même durée~\cite{kz2}. Le delta s'interprète alors comme la
+fraction du nominal qui se comporte comme une position ferme. En Black-76 décalé, la dérivée du
+caplet par rapport au forward donne
+\[
+  \Delta_{\text{cap}}(K, m) = \N\big(d_1(K, m)\big) \in [0, 1],
+  \qquad
+  \Delta_{\text{floor}}(K, m) = \N\big(d_1(K,m)\big) - 1 \in [-1, 0].
+\]
+L'outil manipule la valeur absolue du delta du floor, $1 - \Delta_{\text{cap}} = \N(-d_1)$, et le
+sens de la position (achat ou vente) est porté par le signe de l'encours.
+
+Un caplet très en dehors de la monnaie ($F \ll K$) a un delta proche de 0 et réagit à peine aux
+taux. Très dans la monnaie ($F \gg K$), son delta approche 1 et il se comporte comme un swap. À la
+monnaie ($F = K$), $d_1 = \sigma\sqrt{T}/2 > 0$ et le delta est légèrement supérieur à 50\,\%.
+
+\paragraph{Delta et probabilité d'exercice.} Le sujet parle de « probabilité d'exercice » pour le
+delta. En toute rigueur, la probabilité forward-neutre que le caplet soit exercé vaut
+$\Q^{T_{i+1}}(E_{T_i} > K) = \N(d_2)$ et non $\N(d_1)$. Comme $d_1 = d_2 + \sigma\sqrt{T}$, les deux
+sont proches quand $\sigma\sqrt T$ est petit. L'équivalent delta utilise bien $\N(d_1)$, qui mesure
+la sensibilité de la position.
+
+\subsection{Le delta selon la maturité}
+
+Pour un strike donné, le delta dépend de la maturité du caplet (figure~\ref{fig:deltaT}). Sur la
+courbe du 31/12/2025, le forward monte de 2\,\% à 4\,\%. Un caplet de strike 3\,\% est donc en
+dehors de la monnaie à court terme, avec un delta proche de 0, et dans la monnaie à long terme. De
+plus, l'incertitude $\sigma\sqrt{T}$ augmente avec $T$, ce qui rapproche de 50\,\% le delta des
+options en dehors de la monnaie. On verra que ce comportement explique en partie la forme en cloche
+du gap optionnel.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig_delta_maturite.png}
+  \caption{Delta des caplets de la maquette en fonction de la maturité (courbe BCE au 31/12/2025,
+  volatilité lissée de la maquette, $s = 1{,}5\,\%$).}
+  \label{fig:deltaT}
+\end{figure}
+
+\subsection{Le gamma}
+
+Le gamma mesure la variation du delta quand le forward bouge. Il est le même pour le cap et le
+floor :
+\[
+  \Gamma(K, m) = \frac{\partial \Delta}{\partial F} = \frac{\varphi\big(d_1(K,m)\big)}{(F + s)\,\sigma\,\sqrt{m/12}},
+  \qquad \varphi(x) = \frac{e^{-x^2/2}}{\sqrt{2\pi}}.
+\]
+Il culmine autour du strike, et le pic est d'autant plus pointu que la maturité est courte
+(figure~\ref{fig:dg}). Le delta n'est donc qu'une approximation locale. Après un choc $\delta$ de
+taux,
+\[
+  \Delta(F + \delta) \approx \Delta(F) + \Gamma\,\delta .
+\]
+Pour un choc de 50\,pb, le terme de gamma pèse trop pour être négligé, et l'outil recalcule les
+deltas sous chaque scénario.
+
+\paragraph{Vega.} La sensibilité à la volatilité, $\mathcal V = (F+s)\,\varphi(d_1)\sqrt{T}$, est elle
+aussi maximale à la monnaie. Gamma et vega interviennent dans le choix entre une couverture en swaps
+et un achat de caps (section~\ref{sec:couverture}).
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\textwidth]{fig_delta_gamma.png}
+  \caption{Delta et gamma d'un caplet de strike 2,5\,\% en fonction du forward, pour quatre maturités
+  ($\sigma = 33\,\%$, $s = 1{,}5\,\%$).}
+  \label{fig:dg}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\part{Le risque optionnel en ALM}
+% ---------------------------------------------------------------------------
+
+\section{L'ALM et le risque de taux}
+
+\subsection{Bilan bancaire et marge nette d'intérêts}
+
+Une banque de détail collecte des ressources (dépôts à vue, livrets, comptes à terme, emprunts de
+marché) et les prête sous forme de crédits (immobilier, consommation, équipement). Son principal
+revenu est la marge nette d'intérêts (MNI) :
+\[
+  \text{MNI} = \sum_{\text{actifs}} \text{encours} \times \text{taux client}
+             \;-\; \sum_{\text{passifs}} \text{encours} \times \text{taux de la ressource}.
+\]
+Les ressources sont plutôt courtes ou indexées sur les taux de marché, les crédits souvent longs. Ce
+décalage de maturité et d'indexation, la transformation, expose la MNI aux mouvements de taux : quand
+les taux montent, les ressources se renchérissent plus vite que les crédits ne se revalorisent.
+
+La gestion actif-passif (ALM, \emph{Asset and Liability Management}) mesure ce risque et le maintient
+dans les limites fixées par le comité actif-passif (ALCO), à l'aide d'instruments de couverture
+comme les swaps, les caps et les floors.
+
+\subsection{Couru et valeur de marché}
+
+Le portefeuille bancaire (\emph{banking book}) n'est pas évalué comme une salle de marché. En valeur
+de marché (\emph{mark-to-market}), logique du \emph{trading book}, on réévalue chaque jour les flux
+futurs actualisés. En couru, on enregistre les intérêts au fil du temps, ce qui correspond à la
+logique de la MNI. Nous cherchons à protéger la marge jusqu'à l'échéance plutôt que la valeur
+actuelle des options, d'où le choix d'une volatilité historique plutôt qu'implicite
+(section~\ref{sec:vol}).
+
+\subsection{Les composantes du risque de taux}
+
+Le risque de taux d'intérêt global (RTIG) se décompose en quatre risques~\cite{kz1,kz2} :
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm}X>{\raggedright\arraybackslash}p{3.4cm}}
+\toprule
+\textbf{Risque} & \textbf{Origine} & \textbf{Indicateur} \\
+\midrule
+Repricing & Décalage entre emplois et ressources à taux fixe & Gap de taux fixe \\
+Base & Actif et passif indexés sur des index différents (Euribor 3M, €STR, Livret A\dots) & Gap par index \\
+Fixing & Les taux révisables ne refixent pas aux mêmes dates & Gap de futurs fixings \\
+Optionnel & Options vendues aux clients (caps, floors, remboursements anticipés) & Matrices et gap en équivalent delta \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Le PFE porte sur le risque optionnel. Les risques de base et de fixing reviennent toutefois quand on
+interprète la forme du gap optionnel (section~\ref{sec:cloche}).
+
+\subsection{Le gap de taux}
+
+Pour chaque période future $t$ (mois ou année), le gap de taux fixe compare les encours à taux fixe
+encore vivants au passif et à l'actif :
+\[
+  \text{Gap}_{\text{TF}}(t) = \text{Passifs}_{\text{TF}}(t) - \text{Actifs}_{\text{TF}}(t).
+\]
+Un gap négatif signifie que des emplois à taux fixe sont financés par des ressources à taux
+variable, et la banque perd si les taux montent. Au premier ordre, une hausse parallèle $\delta$ des
+taux modifie la MNI de la période $t$ de
+\[
+  \Delta\text{MNI}(t) \approx \text{Gap}_{\text{TF}}(t) \times \delta .
+\]
+Cette relation linéaire ne tient plus dès que le bilan contient des options, et c'est précisément ce
+cas que traite le projet.
+
+\subsection{Les options implicites du bilan}
+
+Deux options de taux très répandues sont vendues aux clients sans toujours être identifiées comme
+telles. À l'actif, le crédit à taux variable capé : le client paie Euribor plus une marge, avec un
+taux plafonné à $K$. La banque reçoit $\min(E, K)$ au lieu de $E$, ce qui revient à avoir vendu un
+cap. Au passif, le dépôt rémunéré avec plancher à 0\,\% : la banque verse l'index mais jamais moins
+que zéro, soit $\max(E, 0)$, et elle a donc vendu un floor de strike 0\,\%. Dans les deux cas, la MNI
+baisse quand le client exerce son option.
+
+Le Comité de Bâle demande d'intégrer ces options dans les impasses de taux sur la base de leur
+équivalent delta (principes de 2004 sur le risque de taux, annexe~4, point~j~\cite{bcbs2004}),
+exigence reprise dans le standard IRRBB de 2016~\cite{bcbs2016}.
+
+\section{Équivalent delta et gap optionnel}
+
+\subsection{L'équivalent delta}
+
+L'équivalent delta transforme une option en un montant de position ferme à taux fixe :
+\[
+  \text{Équivalent delta} = \text{Nominal} \times \Delta
+  = \text{Nominal} \times \frac{\text{Sensibilité de l'option pour 1 pb}}{\text{Sensibilité du swap sous-jacent pour 1 pb}}.
+\]
+
+\paragraph{Sens des positions.} Un crédit capé rapporte $E - \max(E-K, 0)$ : la part
+$\Delta_{\text{cap}}$ de son encours se comporte comme un actif à taux fixe $K$. Elle s'ajoute aux
+actifs à taux fixe et compte négativement dans le gap (sens $-1$ dans la maquette). Un dépôt avec
+plancher à 0\,\% coûte $E + \max(-E, 0)$ ; la part $|\Delta_{\text{floor}}|$ se comporte comme une
+ressource à taux fixe et compte positivement (sens $+1$).
+
+\subsection{Le gap optionnel}
+
+Pour chaque mois $m$ et chaque scénario de courbe, on somme sur les produits $j$ :
+\[
+  \text{Gap}_{\text{opt}}(m) = \sum_{j} \text{sens}_j \times N_j(m) \times \Delta\big(K_j, m\big),
+\]
+où $N_j(m)$ est l'encours encore vivant du produit $j$ au mois $m$ et $K_j$ son strike. Ajouté au
+gap de taux fixe, il forme le gap synthétique :
+\[
+  \text{Gap}_{\text{synth}}(m) = \text{Gap}_{\text{TF}}(m) + \text{Gap}_{\text{opt}}(m)\;(+\ \text{Gap}_{\text{inflation}}(m)).
+\]
+La formation~\cite{kz2} déconseille de piloter sur le seul gap synthétique. Des positions
+optionnelles et fermes de signes opposés peuvent s'y compenser alors que leurs risques ne se
+compensent pas, puisque le gap optionnel bouge avec les taux et le gap ferme non.
+
+\paragraph{Effet gamma.} En recalculant le gap avec les forwards choqués, on mesure la déformation due
+à la convexité :
+\[
+  \text{Effet gamma}(m) = \text{Gap}_{\text{opt}}^{\text{FWD}+50}(m) - \text{Gap}_{\text{opt}}^{\text{FWD}}(m).
+\]
+Sur le portefeuille fictif, il vaut $-110$\,M€ en première année, $-47$\,M€ la troisième, et reste
+sous 10\,M€ en valeur absolue à partir de la neuvième année.
+
+\section{La cloche de l'équivalent delta}\label{sec:cloche}
+
+\subsection{Observation}
+
+Tracé année par année, le gap en équivalent delta d'un portefeuille de crédits capés prend une forme
+de cloche (figure~\ref{fig:cloche} et page 75 de la formation~\cite{kz2}). Sur la maquette, il vaut
+$-267$\,M€ en A1, atteint $-397$\,M€ en A3 puis revient vers zéro, alors que l'encours capé décroît
+de façon monotone de 850\,M€ à 30\,M€.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\textwidth]{fig_cloche.png}
+  \caption{Gap optionnel en équivalent delta du portefeuille fictif (maquette v1, courbe BCE au
+  31/12/2025), décomposé par produit, et sous les chocs de $\pm 50$\,pb.}
+  \label{fig:cloche}
+\end{figure}
+
+\subsection{Delta croissant, encours décroissant}
+
+L'équivalent delta d'une tranche est le produit de deux termes qui évoluent en sens inverse :
+\[
+  \underbrace{N(m)}_{\text{décroît (amortissement)}} \times \underbrace{\Delta(K, m)}_{\text{croît pour les strikes en dehors de la monnaie}}
+\]
+À court terme, les caps de strike 3 à 5\,\% sont loin au-dessus du forward (2\,\%) et leur delta est
+faible. Plus loin, le forward monte et $\sigma\sqrt T$ grandit, donc le delta augmente, pendant que
+l'encours s'amortit. Le produit passe par un maximum. Les caps à 2\,\%, déjà à la monnaie, ont un
+profil presque décroissant : la bosse vient des caps en dehors de la monnaie.
+
+\subsection{Effet des fixings}
+
+Une fois le taux fixé, l'option a disparu. Si l'Euribor du trimestre en cours a été fixé au-dessus du
+strike, le client paie $K$ jusqu'à la prochaine révision et la position est à taux fixe, avec un delta
+de 1. S'il a été fixé en dessous, le delta est nul. Les périodes déjà fixées quittent donc le gap
+optionnel pour le gap de taux fixe. Sur les toutes premières périodes, le delta est proche de 0 ou de
+1 et le gamma très concentré, ce qui explique que l'écart entre les scénarios $\pm 50$\,pb soit le
+plus grand sur les premières années (figure~\ref{fig:cloche}).
+
+S'y ajoute le risque de fixing quand le crédit et sa couverture ne refixent pas le même jour. Un
+crédit Euribor 12 mois fixé le 5 janvier et couvert par un cap fixé le 7 janvier laisse deux jours de
+risque~\cite{kz2}. On le suit avec un gap de futurs fixings, par index et par jour.
+
+\subsection{Risque de base}
+
+Le delta est calculé sur la courbe AAA de la BCE, alors que les crédits sont indexés sur l'Euribor,
+et que les crédits Euribor 3M sont parfois révisés une seule fois par an. La formation~\cite{kz2}
+relève plusieurs écarts. Le premier porte sur le niveau : de 2009 à 2013, les OIS sont de 25 à
+62\,pb sous la courbe AAA entre 5 et 20 ans, même si la corrélation dépasse 0,96 dès 1 an. Viennent
+ensuite la périodicité de fixing (révision annuelle d'un index 3 mois) et la volatilité, qui n'est
+pas la même pour l'index du crédit et pour celui de la couverture. Couvrir un cap client Euribor 3M
+avec un swap ou un cap d'une autre base laisse donc un risque résiduel, qu'on peut neutraliser avec
+des swaps de base.
+
+En résumé, la cloche reflète le fait que le risque optionnel culmine sur les années où l'encours reste
+important et où le forward se rapproche des strikes. C'est sur ces années que la couverture est la
+plus utile. Les premières périodes, déjà fixées ou proches du fixing, relèvent surtout du gap de taux
+fixe et du risque de fixing.
+
+\section{Agrégation par plages de strike ou calcul unitaire}
+
+\subsection{Deux méthodes de calcul du gap}
+
+\paragraph{Calcul unitaire.} On calcule le delta de chaque contrat avec son propre strike :
+\[
+  \text{Gap}^{\text{unit}}(m) = \sum_{j \in \text{contrats}} \text{sens}_j\, N_j(m)\, \Delta(K_j, m).
+\]
+C'est l'approche des progiciels ALM qui disposent du stock de contrats ligne à ligne ; notre
+encadrant cite RCO, l'outil de gestion actif-passif de Moody's~\cite{moodys}.
+
+\paragraph{Agrégation par plages.} On regroupe les contrats par plage de strike (moins de 3\,\%, de
+3 à 4\,\%, de 4 à 5\,\%, plus de 5\,\% dans la matrice Cristaux 2 de la formation~\cite{kz2}), on
+somme leurs encours et on applique le delta d'un strike représentatif $K_b^*$ :
+\[
+  \text{Gap}^{\text{plages}}(m) = \sum_{b \in \text{plages}} N_b(m)\, \Delta(K_b^*, m),
+  \qquad N_b(m) = \sum_{j \in b} \text{sens}_j\, N_j(m).
+\]
+La matrice de l'outil suit ce principe, avec une ligne par strike (pas de 25\,pb) et une colonne par
+mois.
+
+\subsection{Erreur d'agrégation}
+
+Un développement de Taylor du delta autour du strike moyen $\bar K_b$ de la plage, pondéré par les
+encours, donne
+\[
+  \frac{1}{N_b}\sum_{j \in b} N_j\, \Delta(K_j)
+  \approx \Delta(\bar K_b) + \frac12\, \frac{\partial^2 \Delta}{\partial K^2}(\bar K_b)\;
+          \mathrm{Var}_b(K),
+\]
+le terme d'ordre 1 s'annulant par définition de la moyenne. Si le strike représentatif est le strike
+moyen de la plage, l'erreur est donc du second ordre et dépend de la courbure du delta et de la
+dispersion des strikes. Si l'on prend une borne de la plage, elle devient du premier ordre,
+$\partial \Delta / \partial K \times (K_b^* - \bar K_b)$, et nettement plus grande.
+
+\paragraph{Exemple.} On répartit 100\,M€ sur 10 contrats de strikes 3,05\,\% à 3,95\,\% (plage 3 à
+4\,\%, courbe BCE au 31/12/2025). Le calcul unitaire donne un équivalent delta de 21,1\,M€ à 1 an et
+de 52,3\,M€ à 3 ans. Avec le strike du milieu (3,5\,\%), l'écart reste sous 0,8\,M€ à toutes les
+maturités. Avec la borne basse (3\,\%), on surestime l'équivalent delta de 9,8\,M€ à 1 an et de
+5,9\,M€ à 3 ans (figure~\ref{fig:agreg}).
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\textwidth]{fig_agregation.png}
+  \caption{Delta moyen de la plage 3 à 4\,\% : calcul unitaire et strike représentatif.}
+  \label{fig:agreg}
+\end{figure}
+
+\subsection{Comparaison}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm}XX}
+\toprule
+ & \textbf{Agrégation par plages} & \textbf{Calcul unitaire} \\
+\midrule
+Données & Encours par plage et par maturité & Stock de contrats ligne à ligne \\
+Précision & Bonne avec le strike moyen, biaisée avec une borne & Exacte (au modèle près) \\
+Stress & Erreur plus forte près du strike, où le gamma est élevé & Recalcul exact sous chaque scénario \\
+Lisibilité & Matrice compacte, lisible en ALCO & Peu lisible sans agrégation \\
+Temps de calcul & Faible (quelques dizaines de strikes) & Proportionnel au nombre de contrats \\
+Usage & Pilotage, tableau de bord, notre outil Excel & Progiciels ALM (RCO), production \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent La méthode de calcul du risque optionnel dans RCO n'est pas documentée publiquement. Le
+calcul contrat par contrat décrit ici est donc une hypothèse, à confirmer avec M.~Kardou, tout comme
+la façon dont RCO restitue les résultats (par plage de strike ou non).
+
+\section{De la mesure à la couverture}\label{sec:couverture}
+
+Une fois le gap optionnel mesuré, on peut le couvrir de deux façons~\cite{kz2}. La première consiste
+à prendre en swaps une position ferme de sens opposé au gap, en équivalent delta. Elle est simple et
+ne coûte pas de prime, mais doit être réajustée quand le delta bouge (gamma) ou quand la volatilité
+change (vega). La seconde consiste à acheter des caps ou des floors, ce qui neutralise l'option par
+une option, gamma et vega compris, en échange d'une prime.
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+ & \textbf{Forward loin du strike} & \textbf{Forward proche du strike} \\
+\midrule
+Volatilité faible & Cas 1 : swaps (delta stable) & Cas 2 : arbitrage \\
+Volatilité élevée & Cas 3 : arbitrage & Cas 4 : achat de caps \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Sur le portefeuille fictif, les caps à 2 et 2,5\,\% sont proches du forward à court terme
+(cas 2 ou 4), ceux à 4 et 5\,\% en sont loin (cas 1 ou 3). La stratégie retenue et son backtest
+seront présentés dans la partie 3 du mémoire.
+
+\section{Schéma de l'outil}
+
+\subsection{Vue d'ensemble}
+
+\begin{center}
+\begin{tikzpicture}[
+  font=\small,
+  boite/.style={draw, rounded corners=3pt, align=center, minimum height=1.1cm, text width=3.6cm, fill=#1},
+  boite/.default=white,
+  fleche/.style={-{Stealth[length=3mm]}, thick}]
+  \node[boite=blue!8] (in) {\textbf{Entrées}\\courbe de taux, historique,\\paramètres, portefeuille};
+  \node[boite=gray!10, right=1.2cm of in] (outil) {\textbf{Outil Excel/VBA}\\forward, volatilité,\\matrice $\Delta$, gap};
+  \node[boite=green!8, right=1.2cm of outil] (out) {\textbf{Sorties}\\gap optionnel par scénario,\\effet gamma, couverture};
+  \draw[fleche] (in) -- (outil);
+  \draw[fleche] (outil) -- (out);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Vue détaillée}
+
+\begin{center}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  entree/.style={draw, rounded corners=2pt, fill=blue!8, align=left, text width=3.7cm, minimum height=0.9cm},
+  calc/.style={draw, rounded corners=2pt, fill=gray!10, align=center, text width=4.1cm, minimum height=0.95cm},
+  sortie/.style={draw, rounded corners=2pt, fill=green!8, align=left, text width=3.5cm, minimum height=0.9cm},
+  fleche/.style={-{Stealth[length=2.5mm]}, thick},
+  lien/.style={-{Stealth[length=2mm]}, gray}]
+
+  % Traitements (colonne centrale)
+  \node[calc] (c1) {\textbf{1. Courbe ZC}\\Svensson : $R(T)$, $B(0,T)$, 1 à 171 mois};
+  \node[calc, below=0.45cm of c1] (c2) {\textbf{2. Forwards et scénarios}\\$F(m)$ et 6 chocs de courbe};
+  \node[calc, below=0.45cm of c2] (c3) {\textbf{3. Volatilité}\\$\hat\sigma$ par pilier (taux $+s$), lissée en $\sigma(m)$};
+  \node[calc, below=0.45cm of c3] (c4) {\textbf{4. Matrice $\Delta(K, m)$}\\Black-76 décalé, 33 strikes $\times$ 168 mois};
+  \node[calc, below=0.45cm of c4] (c5) {\textbf{5. Gap optionnel}\\$\sum_j \text{sens}_j N_j(m) \Delta(K_j, m)$};
+  \node[calc, below=0.45cm of c5] (c6) {\textbf{6. Couverture et backtest}\\swaps ou caps, MNI sur historique};
+  \foreach \a/\b in {c1/c2, c2/c3, c3/c4, c4/c5, c5/c6} \draw[fleche] (\a) -- (\b);
+
+  % Entrées (colonne gauche)
+  \node[entree, left=1.0cm of c1] (e1) {\textbf{Courbe BCE}\\CSV piliers ou paramètres Svensson};
+  \node[entree, left=1.0cm of c3] (e2) {\textbf{Historique de taux}\\BCE mensuel, Euribor 3M};
+  \node[entree, left=1.0cm of c2] (e3) {\textbf{Paramètres}\\date d'arrêté, shift $s$, pas et strike max, chocs};
+  \node[entree, left=1.0cm of c5] (e4) {\textbf{Portefeuille}\\produit, strike, sens, encours par année};
+  \draw[lien] (e1) -- (c1);
+  \draw[lien] (e2) -- (c3);
+  \draw[lien] (e3) -- (c2);
+  \draw[lien] (e3.south east) -- (c4.west);
+  \draw[lien] (e4) -- (c5);
+
+  % Sorties (colonne droite)
+  \node[sortie, right=1.0cm of c2] (s1) {Courbe forward et scénarios (graphique)};
+  \node[sortie, right=1.0cm of c4] (s2) {Matrice $\Delta$ par scénario, delta au strike suivi};
+  \node[sortie, right=1.0cm of c5] (s3) {Gap par scénario, effet gamma, cloche};
+  \node[sortie, right=1.0cm of c6] (s4) {Stratégie proposée, MNI couverte et non couverte};
+  \draw[lien] (c2) -- (s1);
+  \draw[lien] (c4) -- (s2);
+  \draw[lien] (c5) -- (s3);
+  \draw[lien] (c6) -- (s4);
+
+  % Légende
+  \node[below=0.5cm of c6, align=center, text width=12cm] {
+    \tikz\node[draw, fill=blue!8, minimum width=4mm, minimum height=3mm]{}; entrées \quad
+    \tikz\node[draw, fill=gray!10, minimum width=4mm, minimum height=3mm]{}; calculs (onglets 1 à 4 de la maquette ; 6 à développer) \quad
+    \tikz\node[draw, fill=green!8, minimum width=4mm, minimum height=3mm]{}; sorties};
+\end{tikzpicture}
+\end{center}
+
+\noindent Les étapes 1 à 5 existent dans la maquette v1 (onglets \texttt{1\_Donnees\_BCE} à
+\texttt{4\_Portefeuille\_Gap}, module \texttt{modALM.bas}). L'étape 6 reste à développer.
+
+\begin{thebibliography}{9}
+
+\bibitem{kz1} Z. Kardou, \emph{Risque de taux d'intérêt global : principes et méthodes (niveau 1)},
+  support de formation, KZ Consulting.
+
+\bibitem{kz2} Z. Kardou, \emph{Comment optimiser la gestion du RTIG (niveau 2)}, support de formation,
+  KZ Consulting, notamment p.~49-59 (gap synthétique) et p.~67-77 (risques de base, de fixing et
+  optionnel).
+
+\bibitem{sujet} KZ Consulting, \emph{Sujets PFE IMAFA 2026-2027}, v0.3, p.~9 (couverture du risque
+  optionnel de taux).
+
+\bibitem{bcbs2004} Basel Committee on Banking Supervision, \emph{Principles for the Management and
+  Supervision of Interest Rate Risk}, juillet 2004, annexe 4.
+
+\bibitem{bcbs2016} Basel Committee on Banking Supervision, \emph{Interest rate risk in the banking
+  book}, avril 2016.
+
+\bibitem{isda2021} ISDA, \emph{2021 ISDA Interest Rate Derivatives Definitions},
+  \url{https://www.isda.org/2021/10/04/2021-isda-interest-rate-derivatives-definitions/}.
+
+\bibitem{isdakey} ISDA, \emph{Key Changes in the 2021 ISDA Interest Rate Derivatives Definitions}
+  (comparaison avec les 2006 ISDA Definitions),
+  \url{https://www.isda.org/2021/06/24/key-changes-in-the-2021-isda-interest-rate-derivatives-definitions/}.
+
+\bibitem{wilhelmy} F. Wilhelmy, \emph{Analyse des modèles de taux d'intérêt pour la gestion
+  actif-passif bancaire}, mémoire d'actuariat, ISFA.
+
+\bibitem{moodys} Moody's, \emph{Asset and liability management (ALM) for banks},
+  \url{https://www.moodys.com/web/en/us/solutions/balance-sheet-management/alm.html}.
+
+\end{thebibliography}
+
+\end{document}
